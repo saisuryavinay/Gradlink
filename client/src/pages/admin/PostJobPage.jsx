@@ -4,10 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import { Send } from 'lucide-react';
 import { jobsApi, getErrorMessage } from '../../services/api';
 import { LoadingSpinner } from '../../components/ui';
+import JDFileUpload, { buildJobPayload } from '../../components/JDFileUpload';
 import { DEPARTMENTS, GRADUATION_YEARS } from '../../utils/helpers';
 
 const blank = {
-  title: '', company: '', location: '', description: '',
+  title: '', company: '', location: '', salary: '', description: '',
   jobType: 'full-time', category: 'placement',
   applicationMethod: 'external', externalUrl: '',
   requiredSkills: [], eligibleDepartments: [], eligibleGraduationYears: [],
@@ -17,6 +18,7 @@ const blank = {
 export default function AdminPostJobPage() {
   const [form, setForm] = useState(blank);
   const [skillInput, setSkillInput] = useState('');
+  const [jdFile, setJdFile] = useState(null);
   const [saving, setSaving] = useState(false);
   const navigate = useNavigate();
 
@@ -47,12 +49,16 @@ export default function AdminPostJobPage() {
     }
     setSaving(true);
     try {
-      await jobsApi.createJob({
-        ...form,
-        minCGPA: form.minCGPA ? parseFloat(form.minCGPA) : undefined,
-        minPercentage: form.minPercentage ? parseFloat(form.minPercentage) : undefined,
-        maxBacklogs: form.maxBacklogs !== '' ? parseInt(form.maxBacklogs) : 0,
-      });
+      const payload = buildJobPayload(
+        {
+          ...form,
+          minCGPA: form.minCGPA ? parseFloat(form.minCGPA) : undefined,
+          minPercentage: form.minPercentage ? parseFloat(form.minPercentage) : undefined,
+          maxBacklogs: form.maxBacklogs !== '' ? parseInt(form.maxBacklogs) : 0,
+        },
+        jdFile
+      );
+      await jobsApi.createJob(payload);
       toast.success('Job posted and published immediately.');
       navigate('../jobs/approvals');
     } catch (err) {
@@ -83,6 +89,10 @@ export default function AdminPostJobPage() {
           <div>
             <label className="label">Location</label>
             <input value={form.location} onChange={f('location')} className="input" placeholder="e.g. Hyderabad / Remote" />
+          </div>
+          <div>
+            <label className="label">Salary / CTC</label>
+            <input value={form.salary} onChange={f('salary')} className="input" placeholder="e.g. 8–12 LPA / ₹40,000/mo" />
           </div>
           <div>
             <label className="label">Category</label>
@@ -130,6 +140,13 @@ export default function AdminPostJobPage() {
           <label className="label">Job Description <span className="text-red-500">*</span></label>
           <textarea rows={5} value={form.description} onChange={f('description')} className="input resize-none" placeholder="Role, responsibilities, requirements…" />
         </div>
+
+        {/* JD Attachment */}
+        <JDFileUpload
+          file={jdFile}
+          onSelectFile={setJdFile}
+          onRemoveFile={() => setJdFile(null)}
+        />
 
         {/* Skills */}
         <div>

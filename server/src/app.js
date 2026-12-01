@@ -29,8 +29,10 @@ const app = express();
 // Each user then gets their own independent rate-limit counter.
 app.set('trust proxy', 1);
 
-// Security
-app.use(helmet());
+// Security — allow cross-origin <img> / static resource embedding (e.g. gradlink.me loading avatars from Render API)
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
 
 // CORS
 // Hardcoded production origins - safe to commit (these are public URLs, not secrets).
@@ -91,77 +93,93 @@ const isTest = process.env.NODE_ENV === 'test';
 
 // Global — 600 req / 15 min per real client IP.
 // A React SPA fires 5–10 API calls per page load; 600 leaves comfortable headroom.
+// Public GET avatar image fetches are exempted from the global API quota and governed
+// by their own generous avatarLimiter below so image loads don't starve API calls.
+const isAvatarImageGet = (req) =>
+  req.method === 'GET' && req.path.startsWith('/api/profile/avatar/');
+
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: isTest ? 1_000_000 : 600,
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: 'Too many requests. Please try again later.' },
-  skip: () => isTest,
+  skip: (req) => isTest || isAvatarImageGet(req),
 });
 app.use(globalLimiter);
 
-// Login — 15 attempts / 15 min per IP.
-// Covers accidental typos while blocking automated brute-force.
-const loginLimiter = rateLimit({
+// Avatar image reads — 2000 req / 15 min per IP (cached client-side via ETag + Cache-Control).
+const avatarLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: isTest ? 1_000_000 : 15,
+  max: isTest ? 1_000_000 : 2000,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: 'Too many login attempts. Please wait 15 minutes and try again.' },
+  message: { message: 'Too many avatar requests. Please try again later.' },
   skip: () => isTest,
 });
 
-// Registration — 10 attempts / 1 hour per IP.
-const registerLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: isTest ? 1_000_000 : 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many registration attempts. Please try again in an hour.' },
-  skip: () => isTest,
-});
+  // Login — 15 attempts / 15 min per IP.
+  // Covers accidental typos while blocking automated brute-force.
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: isTest ? 1_000_000 : 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Too many login attempts. Please wait 15 minutes and try again.' },
+    skip: () => isTest,
+  });
 
-// OTP (verify + resend) — 30 attempts / 15 min per IP.
-const otpLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: isTest ? 1_000_000 : 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many OTP requests. Please wait a moment and try again.' },
-  skip: () => isTest,
-});
+  // Registration — 10 attempts / 1 hour per IP.
+  const registerLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: isTest ? 1_000_000 : 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Too many registration attempts. Please try again in an hour.' },
+    skip: () => isTest,
+  });
 
-// ── Health check ───────────────────────────────────────────────────────────────
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
+  // OTP (verify + resend) — 30 attempts / 15 min per IP.
+  const otpLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: isTest ? 1_000_000 : 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Too many OTP requests. Please wait a moment and try again.' },
+    skip: () => isTest,
+  });
 
-// ── Routes ─────────────────────────────────────────────────────────────────────
-// Per-route limiters are mounted BEFORE the router so they only apply to their
-// specific path. The router itself has no additional auth-wide rate limiter so
-// GET /api/auth/me (dashboard token check) is only subject to the global limiter.
-app.use('/api/auth/login', loginLimiter);
-app.use('/api/auth/register', registerLimiter);
-app.use('/api/auth/verify-otp', otpLimiter);
-app.use('/api/auth/resend-otp', otpLimiter);
-app.use('/api/auth', authRoutes);
+  // ── Health check ───────────────────────────────────────────────────────────────
+  app.get('/api/health', (req, res) => {
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  });
 
-app.use('/api/profile', profileRoutes);
-app.use('/api/mentorship', mentorshipRoutes);
-app.use('/api/jobs', jobRoutes);
-app.use('/api/updates', updatesRoutes);
-app.use('/api/professional-updates', professionalUpdateRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/resume', resumeRoutes);
-app.use('/api/admin', adminRoutes);
+  // ── Routes ─────────────────────────────────────────────────────────────────────
+  // Per-route limiters are mounted BEFORE the router so they only apply to their
+  // specific path. The router itself has no additional auth-wide rate limiter so
+  // GET /api/auth/me (dashboard token check) is only subject to the global limiter.
+  app.use('/api/auth/login', loginLimiter);
+  app.use('/api/auth/register', registerLimiter);
+  app.use('/api/auth/verify-otp', otpLimiter);
+  app.use('/api/auth/resend-otp', otpLimiter);
+  app.use('/api/auth', authRoutes);
 
-// 404
-app.use((req, res) => {
-  res.status(404).json({ message: `Route ${req.method} ${req.path} not found.` });
-});
+  app.get('/api/profile/avatar/:userId', avatarLimiter);
+  app.use('/api/profile', profileRoutes);
+  app.use('/api/mentorship', mentorshipRoutes);
+  app.use('/api/jobs', jobRoutes);
+  app.use('/api/updates', updatesRoutes);
+  app.use('/api/professional-updates', professionalUpdateRoutes);
+  app.use('/api/notifications', notificationRoutes);
+  app.use('/api/resume', resumeRoutes);
+  app.use('/api/admin', adminRoutes);
 
-// Error handler
-app.use(errorHandler);
+  // 404
+  app.use((req, res) => {
+    res.status(404).json({ message: `Route ${req.method} ${req.path} not found.` });
+  });
 
-export default app;
+  // Error handler
+  app.use(errorHandler);
+
+  export default app;

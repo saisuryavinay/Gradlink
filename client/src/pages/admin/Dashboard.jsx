@@ -75,7 +75,6 @@ export default function AdminDashboard() {
             { label: 'Student Management', path: 'students', color: 'blue' },
             { label: 'Alumni Management', path: 'alumni', color: 'purple' },
             { label: 'Application Management', path: 'applications', color: 'green' },
-            { label: 'Reports & Exports', path: 'reports', color: 'blue' },
           ].map(({ label, path, badge, color }) => (
             <Link key={path} to={path} className="card p-4 hover:shadow-md transition-shadow flex items-center justify-between group">
               <span className="text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-brand-600 transition-colors">{label}</span>

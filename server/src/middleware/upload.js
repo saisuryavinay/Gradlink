@@ -59,6 +59,33 @@ export const uploadAvatar = multer({
   fileFilter: avatarFileFilter,
 }).single('avatar');
 
+// ── Job Description upload (PDF, DOC, DOCX, 5 MB) ────────────────────────────
+const MAX_JD_SIZE = 5 * 1024 * 1024; // 5 MB
+
+const ALLOWED_JD_EXTS = ['.pdf', '.doc', '.docx'];
+const ALLOWED_JD_MIMES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
+
+const jdFileFilter = (req, file, cb) => {
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (!ALLOWED_JD_EXTS.includes(ext) || !ALLOWED_JD_MIMES.includes(file.mimetype)) {
+    return cb(
+      new AppError('Only PDF (.pdf) and Word (.doc, .docx) documents are accepted.', 400),
+      false
+    );
+  }
+  cb(null, true);
+};
+
+export const uploadJD = multer({
+  storage,
+  limits: { fileSize: MAX_JD_SIZE },
+  fileFilter: jdFileFilter,
+}).single('jdFile');
+
 // ── Shared multer error handler ───────────────────────────────────────────────
 export const handleUploadError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {

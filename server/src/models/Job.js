@@ -20,6 +20,7 @@ const jobSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     description: { type: String, required: true, trim: true },
     location: { type: String, trim: true },
+    salary: { type: String, trim: true },
     jobType: {
       type: String,
       enum: ['full-time', 'part-time', 'internship', 'contract', 'remote'],
@@ -47,6 +48,11 @@ const jobSchema = new mongoose.Schema(
     },
     externalUrl: { type: String, trim: true },
     applicationFormFields: [applicationFormFieldSchema],
+    // Optional Job Description document attachment
+    jdFileId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    jdFilename: { type: String, trim: true },
+    jdMimeType: { type: String, trim: true },
+    jdUrl: { type: String, trim: true },
     // Status and timeline
     deadline: { type: Date, required: true },
     status: {

@@ -1,14 +1,15 @@
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Briefcase, Clock, CheckCircle, XCircle, Trash2, Edit2, X, Save } from 'lucide-react';
+import { Plus, Briefcase, Clock, CheckCircle, XCircle, Trash2, Edit2, X, Save, FileText } from 'lucide-react';
 import { jobsApi, getErrorMessage } from '../../services/api';
 import { EmptyState, LoadingSpinner, StatusBadge } from '../../components/ui';
+import JDFileUpload, { buildJobPayload } from '../../components/JDFileUpload';
 import { formatDate, DEPARTMENTS, GRADUATION_YEARS } from '../../utils/helpers';
 import { useForm } from 'react-hook-form';
 
 const defaultJobForm = {
-  title: '', company: '', location: '', description: '', jobType: 'full-time',
+  title: '', company: '', location: '', salary: '', description: '', jobType: 'full-time',
   category: 'alumni-posted', applicationMethod: 'external', externalUrl: '',
   requiredSkills: [], eligibleDepartments: [], eligibleGraduationYears: [],
   minCGPA: '', maxBacklogs: '', deadline: '',
@@ -17,6 +18,8 @@ const defaultJobForm = {
 function JobForm({ initialData, onSave, onCancel, saving }) {
   const [form, setForm] = useState(initialData || defaultJobForm);
   const [skillInput, setSkillInput] = useState('');
+  const [jdFile, setJdFile] = useState(null);
+  const [removeJd, setRemoveJd] = useState(false);
 
   const addSkill = () => {
     const s = skillInput.trim();
@@ -46,6 +49,10 @@ function JobForm({ initialData, onSave, onCancel, saving }) {
         <div>
           <label className="label">Location</label>
           <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className="input" placeholder="e.g. Hyderabad / Remote" />
+        </div>
+        <div>
+          <label className="label">Salary / CTC</label>
+          <input value={form.salary || ''} onChange={(e) => setForm({ ...form, salary: e.target.value })} className="input" placeholder="e.g. 8–12 LPA / ₹40,000/mo" />
         </div>
         <div>
           <label className="label">Job Type</label>
@@ -87,6 +94,16 @@ function JobForm({ initialData, onSave, onCancel, saving }) {
         <textarea rows={5} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="input resize-none" placeholder="Describe the role, responsibilities, and company…" />
       </div>
 
+      <JDFileUpload
+        file={jdFile}
+        existingFilename={!removeJd ? form.jdFilename : null}
+        onSelectFile={(f) => { setJdFile(f); setRemoveJd(false); }}
+        onRemoveFile={() => {
+          setJdFile(null);
+          if (form.jdFilename) setRemoveJd(true);
+        }}
+      />
+
       <div>
         <label className="label">Required Skills</label>
         <div className="flex gap-2 mb-2">
@@ -118,7 +135,7 @@ function JobForm({ initialData, onSave, onCancel, saving }) {
       </div>
 
       <div className="flex gap-3 pt-2">
-        <button onClick={() => onSave(form)} disabled={saving} className="btn-primary">
+        <button onClick={() => onSave(form, jdFile, removeJd)} disabled={saving} className="btn-primary">
           {saving ? <LoadingSpinner size="sm" /> : <><Save className="h-4 w-4" /> Submit for Approval</>}
         </button>
         <button onClick={onCancel} className="btn-secondary"><X className="h-4 w-4" /> Cancel</button>
@@ -148,18 +165,19 @@ export default function JobSubmissionsPage() {
 
   useEffect(() => { fetchJobs(); }, []);
 
-  const handleSave = async (form) => {
+  const handleSave = async (form, jdFile = null, removeJd = false) => {
     if (!form.title || !form.company || !form.deadline || !form.description) {
       toast.error('Please fill in all required fields.');
       return;
     }
     setSaving(true);
     try {
+      const payload = buildJobPayload(form, jdFile, removeJd);
       if (editingJob) {
-        await jobsApi.updateJob(editingJob._id, form);
+        await jobsApi.updateJob(editingJob._id, payload);
         toast.success('Job updated. Awaiting re-approval.');
       } else {
-        await jobsApi.createJob(form);
+        await jobsApi.createJob(payload);
         toast.success('Job submitted for admin approval.');
       }
       setShowForm(false);
@@ -190,6 +208,7 @@ export default function JobSubmissionsPage() {
         {showForm && (
           <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
             <JobForm
+              key={editingJob?._id || 'new'}
               initialData={editingJob || defaultJobForm}
               onSave={handleSave}
               onCancel={() => { setShowForm(false); setEditingJob(null); }}
@@ -216,6 +235,11 @@ export default function JobSubmissionsPage() {
                   </div>
                   <p className="text-sm text-slate-500 dark:text-slate-400">{job.company} · {job.location}</p>
                   <p className="text-xs text-slate-400 mt-1">Deadline: {formatDate(job.deadline)}</p>
+                  {job.jdFilename && (
+                    <p className="text-xs text-brand-600 dark:text-brand-400 flex items-center gap-1 mt-1">
+                      <FileText className="h-3.5 w-3.5" /> JD: {job.jdFilename}
+                    </p>
+                  )}
                   {job.status === 'rejected' && job.reviewNote && (
                     <p className="text-xs text-red-500 dark:text-red-400 mt-1">Rejection note: {job.reviewNote}</p>
                   )}

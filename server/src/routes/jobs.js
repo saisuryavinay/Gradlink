@@ -1,16 +1,19 @@
 import { Router } from 'express';
 import {
-  createJob, getJobs, getJob, reviewJob, getPendingJobs,
+  createJob, getJobs, getAdminJobs, getJob, reviewJob, getPendingJobs,
   deleteJob, updateJob, saveJob, unsaveJob, getSavedJobs,
   applyToJob, confirmExternalApplication, getMyApplications,
   getJobApplications, updateApplicationStatus, getMyJobSubmissions,
+  downloadJobJD,
 } from '../controllers/jobController.js';
 import { downloadApplicationPDF } from '../controllers/applicationController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
+import { uploadJD, handleUploadError } from '../middleware/upload.js';
 
 const router = Router();
 
 // ── Static / prefixed routes MUST come before /:id ──────────────────────────
+router.get('/admin/all', authenticate, authorize('admin'), getAdminJobs);
 router.get('/pending', authenticate, authorize('admin'), getPendingJobs);
 router.get('/saved', authenticate, authorize('student'), getSavedJobs);
 router.get('/my-applications', authenticate, authorize('student'), getMyApplications);
@@ -21,11 +24,12 @@ router.patch('/applications/:id/status', authenticate, authorize('admin'), updat
 router.get('/applications/:id/pdf', authenticate, authorize('student'), downloadApplicationPDF);
 
 // ── CRUD ─────────────────────────────────────────────────────────────────────
-router.post('/', authenticate, authorize('admin', 'alumni'), createJob);
+router.post('/', authenticate, authorize('admin', 'alumni'), uploadJD, handleUploadError, createJob);
 router.get('/', authenticate, getJobs);
 router.get('/:id', authenticate, getJob);
-router.put('/:id', authenticate, authorize('admin'), updateJob);
-router.delete('/:id', authenticate, authorize('admin', 'alumni'), deleteJob);
+router.get('/:id/jd', authenticate, downloadJobJD);
+router.put('/:id', authenticate, authorize('admin'), uploadJD, handleUploadError, updateJob);
+router.delete('/:id', authenticate, authorize('admin'), deleteJob);
 router.patch('/:id/review', authenticate, authorize('admin'), reviewJob);
 
 // Saved jobs

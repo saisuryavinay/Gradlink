@@ -8,6 +8,8 @@ const alumniProfileSchema = new mongoose.Schema(
       required: true,
       unique: true,
     },
+    // Bio / About
+    bio: { type: String, trim: true, maxlength: 1000 },
     // Career
     currentCompany: { type: String, trim: true },
     currentRole: { type: String, trim: true },

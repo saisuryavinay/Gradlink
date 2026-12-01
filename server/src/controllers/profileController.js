@@ -104,7 +104,7 @@ export const updateMyProfile = async (req, res, next) => {
       await AlumniProfile.findOneAndUpdate(
         { user: user._id },
         { $set: profileUpdate },
-        { new: true, upsert: true }
+        { new: true, upsert: true, runValidators: true }
       );
     }
 
@@ -256,14 +256,24 @@ export const getAvatarPhoto = async (req, res, next) => {
     const files = await bucket.find({ _id: fileId }).toArray();
     if (!files.length) return res.status(404).json({ message: 'Photo not found.' });
 
+    const etag = `"${fileId.toString()}"`;
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+
+    if (req.headers['if-none-match'] === etag) {
+      return res.status(304).end();
+    }
+
     // GridFS stores contentType at the top level of the file document, not in metadata.
     const contentType = files[0].contentType || files[0].metadata?.contentType || 'image/jpeg';
     res.setHeader('Content-Type', contentType);
-    // No-cache so the browser always fetches the latest avatar after re-upload.
-    // The frontend appends ?t=<timestamp> for cache-busting anyway.
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    bucket.openDownloadStream(fileId).pipe(res);
+
+    const downloadStream = bucket.openDownloadStream(fileId);
+    downloadStream.on('error', (err) => {
+      if (!res.headersSent) next(err);
+    });
+    downloadStream.pipe(res);
   } catch (error) {
     next(error);
   }

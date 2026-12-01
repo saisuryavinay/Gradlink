@@ -100,10 +100,17 @@ export const mentorshipApi = {
 
 // --- Jobs API ---
 export const jobsApi = {
-  createJob: (data) => api.post('/jobs', data),
+  createJob: (data) => api.post('/jobs', data, data instanceof FormData ? {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  } : undefined),
   getJobs: (params) => api.get('/jobs', { params }),
+  getAdminJobs: (params) => api.get('/jobs/admin/all', { params }),
   getJob: (id) => api.get(`/jobs/${id}`),
-  updateJob: (id, data) => api.put(`/jobs/${id}`, data),
+  updateJob: (id, data) => api.put(`/jobs/${id}`, data, data instanceof FormData ? {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  } : undefined),
   deleteJob: (id) => api.delete(`/jobs/${id}`),
   reviewJob: (id, data) => api.patch(`/jobs/${id}/review`, data),
   getPendingJobs: () => api.get('/jobs/pending'),
@@ -116,6 +123,7 @@ export const jobsApi = {
   getJobApplications: (id, params) => api.get(`/jobs/${id}/applications`, { params }),
   updateApplicationStatus: (id, data) => api.patch(`/jobs/applications/${id}/status`, data),
   downloadApplicationPDF: (id) => api.get(`/jobs/applications/${id}/pdf`, { responseType: 'blob' }),
+  downloadJD: (id, params) => api.get(`/jobs/${id}/jd`, { params, responseType: 'blob' }),
   getMyJobSubmissions: () => api.get('/jobs/my-submissions'),
 };
 
@@ -172,6 +180,13 @@ export const adminApi = {
   getAllApplications: (params) => api.get('/admin/applications', { params }),
   exportStudentsCSV: () => api.get('/admin/reports/students-csv', { responseType: 'blob' }),
   exportStudentProfilePDF: (id) => api.get(`/admin/reports/student-profile-pdf/${id}`, { responseType: 'blob' }),
+  getStudentExportData: (params) => api.get('/admin/students/export-data', { params }),
+  exportStudentsExcel: (params) => api.get('/admin/students/export-excel', {
+    params,
+    responseType: 'blob',
+    timeout: 60000,
+  }),
+  downloadStudentResume: (studentId) => api.get(`/admin/students/${studentId}/resume`, { responseType: 'blob' }),
 };
 
 export default api;

@@ -37,15 +37,15 @@ import ProfessionalUpdatesAlumniPage from './pages/alumni/ProfessionalUpdatesPag
 // Admin pages
 import AdminDashboard from './pages/admin/Dashboard';
 import AdminStudentsPage from './pages/admin/StudentsPage';
+import AdminStudentDataExportPage from './pages/admin/StudentDataExportPage';
 import AdminAlumniPage from './pages/admin/AlumniPage';
+import AdminJobManagementPage from './pages/admin/JobManagementPage';
 import AdminJobApprovalsPage from './pages/admin/JobApprovalsPage';
-import AdminPlacementUpdatesPage from './pages/admin/PlacementUpdatesPage';
 import AdminOffCampusPage from './pages/admin/OffCampusPage';
 import AdminEventsPage from './pages/admin/EventsPage';
 import AdminProfessionalUpdatesPage from './pages/admin/ProfessionalUpdatesPage';
 import AdminMentorshipPage from './pages/admin/MentorshipPage';
 import AdminApplicationsPage from './pages/admin/ApplicationsPage';
-import AdminReportsPage from './pages/admin/ReportsPage';
 import AdminPostJobPage from './pages/admin/PostJobPage';
 
 // Shared pages
@@ -128,17 +128,17 @@ export default function App() {
       }>
         <Route index element={<AdminDashboard />} />
         <Route path="students" element={<AdminStudentsPage />} />
+        <Route path="student-export" element={<AdminStudentDataExportPage />} />
         <Route path="alumni" element={<AdminAlumniPage />} />
+        <Route path="jobs/manage" element={<AdminJobManagementPage />} />
         <Route path="jobs/approvals" element={<AdminJobApprovalsPage />} />
         <Route path="jobs/post" element={<AdminPostJobPage />} />
-        <Route path="jobs/placement" element={<AdminPlacementUpdatesPage />} />
         <Route path="jobs/off-campus" element={<AdminOffCampusPage />} />
         <Route path="jobs/:id" element={<JobDetailPage adminView />} />
         <Route path="events" element={<AdminEventsPage />} />
         <Route path="professional-updates" element={<AdminProfessionalUpdatesPage />} />
         <Route path="mentorship" element={<AdminMentorshipPage />} />
         <Route path="applications" element={<AdminApplicationsPage />} />
-        <Route path="reports" element={<AdminReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
 

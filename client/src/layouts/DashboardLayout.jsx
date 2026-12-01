@@ -6,7 +6,7 @@ import {
   ChevronLeft, ChevronRight, LogOut, User, Sun, Moon, Monitor,
   Search, Menu, X, Star, Send, FileText, CheckCircle, Clock,
   Award, Building2, GraduationCap, Zap, Shield, AlertTriangle,
-  Megaphone, Eye, BarChart2, FolderOpen, Heart, BookMarked, TrendingUp
+  Eye, FolderOpen, Heart, BookMarked, TrendingUp, Download
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -42,16 +42,16 @@ const NAV = {
   admin: [
     { label: 'Dashboard', path: '', icon: LayoutDashboard, end: true },
     { label: 'Student Management', path: 'students', icon: GraduationCap },
+    { label: 'Student Data Export', path: 'student-export', icon: Download },
     { label: 'Alumni Management', path: 'alumni', icon: Users },
+    { label: 'Job Management', path: 'jobs/manage', icon: FileText },
     { label: 'Job Approvals', path: 'jobs/approvals', icon: CheckCircle },
     { label: 'Post a Job', path: 'jobs/post', icon: Send },
-    { label: 'Placement Updates', path: 'jobs/placement', icon: Megaphone },
     { label: 'Off-Campus Jobs', path: 'jobs/off-campus', icon: Briefcase },
     { label: 'Events', path: 'events', icon: BookOpen },
     { label: 'Professional Updates', path: 'professional-updates', icon: TrendingUp },
     { label: 'Mentorship Monitoring', path: 'mentorship', icon: Eye },
     { label: 'Application Management', path: 'applications', icon: FolderOpen },
-    { label: 'Reports & Exports', path: 'reports', icon: BarChart2 },
     { label: 'Settings', path: 'settings', icon: Settings },
   ],
 };

@@ -2,6 +2,22 @@ import { useState, useEffect } from 'react';
 import { getAvatarColor, getInitials } from '../utils/helpers';
 import { profileApi } from '../services/api';
 
+// Track failed avatar URLs briefly so re-renders or sibling <Avatar> instances
+// do not repeatedly hit the backend for a broken/404 image.
+const FAILED_RETRY_COOLDOWN_MS = 60 * 1000;
+const failedSrcCache = new Map();
+
+function isRecentlyFailed(url) {
+  if (!url) return false;
+  const failedAt = failedSrcCache.get(url);
+  if (!failedAt) return false;
+  if (Date.now() - failedAt > FAILED_RETRY_COOLDOWN_MS) {
+    failedSrcCache.delete(url);
+    return false;
+  }
+  return true;
+}
+
 /**
  * Avatar component.
  *
@@ -18,8 +34,6 @@ import { profileApi } from '../services/api';
  *                the browser's HTTP cache after a re-upload. Pass Date.now() after upload.
  */
 export default function Avatar({ user, size = 'md', className = '', photoUrl, cacheBust }) {
-  const [imgError, setImgError] = useState(false);
-
   const sizes = {
     xs:    'h-6 w-6 text-xs',
     sm:    'h-8 w-8 text-xs',
@@ -33,23 +47,38 @@ export default function Avatar({ user, size = 'md', className = '', photoUrl, ca
   const initials = getInitials(user?.name);
   const colorClass = getAvatarColor(user?.name);
 
-  // Build the backend URL for the persisted photo.
-  // Always append a cache-buster: prefer the explicit cacheBust prop (set after
-  // fresh upload), then user.updatedAt (changes after every profile save), then
-  // Date.now() as a last-resort so stale cached 404 responses are never served.
-  const backendUrl =
+  // Build a deterministic, stable backend URL across renders.
+  // Never call Date.now() during render: only append a version query parameter
+  // when a stable version token (cacheBust, avatarFileId, or updatedAt) exists.
+  const version = cacheBust || user?.avatarFileId || user?.updatedAt || null;
+  const baseUrl =
     user?.avatar === 'photo' && user?._id
-      ? `${profileApi.getAvatarUrl(user._id)}?t=${cacheBust ?? user.updatedAt ?? Date.now()}`
+      ? profileApi.getAvatarUrl(user._id)
       : null;
+  const backendUrl = baseUrl
+    ? (version ? `${baseUrl}?t=${encodeURIComponent(version)}` : baseUrl)
+    : null;
 
   // Final src: prefer the local blob URL (instant display, no network), then the backend URL.
   const src = photoUrl || backendUrl;
 
-  // Reset imgError whenever src changes so a corrected URL always gets a fresh try.
-  // This handles: upload → new blob URL, refresh → new backend URL with fresh cacheBust.
+  const [imgError, setImgError] = useState(() => isRecentlyFailed(src));
+
+  // Reset imgError only when src actually changes to a URL that hasn't recently failed.
   useEffect(() => {
-    setImgError(false);
+    setImgError(isRecentlyFailed(src));
   }, [src]);
+
+  const handleError = () => {
+    if (src && !photoUrl) {
+      if (failedSrcCache.size >= 200) {
+        const oldestKey = failedSrcCache.keys().next().value;
+        failedSrcCache.delete(oldestKey);
+      }
+      failedSrcCache.set(src, Date.now());
+    }
+    setImgError(true);
+  };
 
   const hasPhoto = !!src && !imgError;
 
@@ -58,7 +87,7 @@ export default function Avatar({ user, size = 'md', className = '', photoUrl, ca
       <img
         src={src}
         alt={user?.name || 'Profile photo'}
-        onError={() => setImgError(true)}
+        onError={handleError}
         className={`${sizeClass} rounded-full object-cover flex-shrink-0 select-none ${className}`}
         title={user?.name}
       />

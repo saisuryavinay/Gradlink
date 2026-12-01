@@ -1,9 +1,61 @@
+import path from 'path';
+import mongoose from 'mongoose';
+import { GridFSBucket } from 'mongodb';
+import { Readable } from 'stream';
 import Job from '../models/Job.js';
 import SavedJob from '../models/SavedJob.js';
 import JobApplication from '../models/JobApplication.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import StudentProfile from '../models/StudentProfile.js';
+
+function getJDBucket() {
+  if (!mongoose.connection.db) throw new Error('Database not connected.');
+  return new GridFSBucket(mongoose.connection.db, { bucketName: 'jds' });
+}
+
+function parseArrayField(val) {
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string' && val.trim()) {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      return val.split(',').map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+async function uploadJDToGridFS(file, jobId, userId) {
+  if (!file?.buffer || file.buffer.length === 0) {
+    throw Object.assign(new Error('Uploaded JD file is empty.'), { statusCode: 400 });
+  }
+  const bucket = getJDBucket();
+  const ext = path.extname(file.originalname).toLowerCase() || '.pdf';
+  const safeName = `jd_${jobId}_${Date.now()}${ext}`;
+  const uploadStream = bucket.openUploadStream(safeName, {
+    contentType: file.mimetype,
+    metadata: { jobId, uploadedBy: userId, originalFilename: file.originalname },
+  });
+
+  await new Promise((resolve, reject) => {
+    Readable.from(file.buffer).pipe(uploadStream);
+    uploadStream.on('finish', resolve);
+    uploadStream.on('error', reject);
+  });
+
+  return uploadStream.id;
+}
+
+async function deleteJDFromGridFS(fileId) {
+  if (!fileId) return;
+  try {
+    await getJDBucket().delete(new mongoose.Types.ObjectId(fileId));
+  } catch {
+    // Missing file in GridFS — ignore so job operations remain resilient
+  }
+}
 
 const checkEligibility = (job, user, studentProfile) => {
   const reasons = [];
@@ -41,7 +93,7 @@ export const createJob = async (req, res, next) => {
     }
 
     const {
-      company, title, description, location, jobType, category,
+      company, title, description, location, salary, jobType, category,
       requiredSkills, eligibleDepartments, eligibleGraduationYears,
       minCGPA, minPercentage, maxBacklogs, additionalEligibility,
       applicationMethod, externalUrl, applicationFormFields, deadline,
@@ -56,27 +108,52 @@ export const createJob = async (req, res, next) => {
       return res.status(400).json({ message: 'External URL is required for external application method.' });
     }
 
-    const job = await Job.create({
+    const parsedSkills = parseArrayField(requiredSkills);
+    const parsedDepts = parseArrayField(eligibleDepartments);
+    const parsedYears = parseArrayField(eligibleGraduationYears).map(Number).filter((n) => !Number.isNaN(n));
+    const parsedFormFields = parseArrayField(applicationFormFields);
+
+    const job = new Job({
       company: company?.trim(),
       title: title?.trim(),
       description: description?.trim(),
       location: location?.trim(),
+      salary: salary?.trim(),
       jobType,
       category,
-      requiredSkills: Array.isArray(requiredSkills) ? requiredSkills : [],
-      eligibleDepartments: Array.isArray(eligibleDepartments) ? eligibleDepartments : [],
-      eligibleGraduationYears: Array.isArray(eligibleGraduationYears) ? eligibleGraduationYears.map(Number) : [],
-      minCGPA: minCGPA ? parseFloat(minCGPA) : undefined,
-      minPercentage: minPercentage ? parseFloat(minPercentage) : undefined,
-      maxBacklogs: maxBacklogs != null ? parseInt(maxBacklogs) : 0,
+      requiredSkills: parsedSkills,
+      eligibleDepartments: parsedDepts,
+      eligibleGraduationYears: parsedYears,
+      minCGPA: minCGPA !== undefined && minCGPA !== '' ? parseFloat(minCGPA) : undefined,
+      minPercentage: minPercentage !== undefined && minPercentage !== '' ? parseFloat(minPercentage) : undefined,
+      maxBacklogs: maxBacklogs !== undefined && maxBacklogs !== '' ? parseInt(maxBacklogs, 10) : 0,
       additionalEligibility: additionalEligibility?.trim(),
       applicationMethod,
       externalUrl: externalUrl?.trim(),
-      applicationFormFields: Array.isArray(applicationFormFields) ? applicationFormFields : [],
+      applicationFormFields: parsedFormFields,
       deadline: new Date(deadline),
       status: isAdmin ? 'approved' : 'pending',
       postedBy: req.user._id,
     });
+
+    // Validate before touching GridFS so invalid payloads leave no orphaned files
+    await job.validate();
+
+    let uploadedFileId = null;
+    if (req.file) {
+      uploadedFileId = await uploadJDToGridFS(req.file, job._id, req.user._id);
+      job.jdFileId = uploadedFileId;
+      job.jdFilename = path.basename(req.file.originalname);
+      job.jdMimeType = req.file.mimetype;
+      job.jdUrl = `/api/jobs/${job._id}/jd`;
+    }
+
+    try {
+      await job.save();
+    } catch (saveErr) {
+      await deleteJDFromGridFS(uploadedFileId);
+      throw saveErr;
+    }
 
     res.status(201).json({
       message: isAdmin
@@ -120,6 +197,71 @@ export const getJobs = async (req, res, next) => {
       .sort({ createdAt: -1 });
 
     res.json({ jobs, total, page: parseInt(page), pages: Math.ceil(total / parseInt(limit)) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/jobs/admin/all — admin lists all jobs across all statuses and posters
+export const getAdminJobs = async (req, res, next) => {
+  try {
+    const { status, category, postedByRole, search, page = 1, limit = 20 } = req.query;
+    const query = {};
+
+    if (status && status !== 'all') query.status = status;
+    if (category && category !== 'all') query.category = category;
+
+    if (postedByRole && ['admin', 'alumni'].includes(postedByRole)) {
+      const posterIds = await User.find({ role: postedByRole }).distinct('_id');
+      query.postedBy = { $in: posterIds };
+    }
+
+    if (search && search.trim()) {
+      const regex = { $regex: search.trim(), $options: 'i' };
+      query.$or = [
+        { title: regex },
+        { company: regex },
+        { location: regex },
+        { salary: regex },
+      ];
+    }
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const skip = (pageNum - 1) * limitNum;
+
+    const [
+      jobs,
+      total,
+      allCount,
+      pendingCount,
+      approvedCount,
+      rejectedCount,
+    ] = await Promise.all([
+      Job.find(query)
+        .populate('postedBy', 'name email role currentCompany')
+        .skip(skip)
+        .limit(limitNum)
+        .sort({ createdAt: -1 }),
+      Job.countDocuments(query),
+      Job.countDocuments(),
+      Job.countDocuments({ status: 'pending' }),
+      Job.countDocuments({ status: 'approved' }),
+      Job.countDocuments({ status: 'rejected' }),
+    ]);
+
+    res.json({
+      jobs,
+      total,
+      page: pageNum,
+      pages: Math.max(1, Math.ceil(total / limitNum)),
+      counts: {
+        total: allCount,
+        pending: pendingCount,
+        approved: approvedCount,
+        rejected: rejectedCount,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -197,6 +339,7 @@ export const deleteJob = async (req, res, next) => {
   try {
     const job = await Job.findByIdAndDelete(req.params.id);
     if (!job) return res.status(404).json({ message: 'Job not found.' });
+    await deleteJDFromGridFS(job.jdFileId);
     res.json({ message: 'Job deleted.' });
   } catch (error) {
     next(error);
@@ -206,9 +349,146 @@ export const deleteJob = async (req, res, next) => {
 // PUT /api/jobs/:id — admin updates
 export const updateJob = async (req, res, next) => {
   try {
-    const job = await Job.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
-    if (!job) return res.status(404).json({ message: 'Job not found.' });
+    const existing = await Job.findById(req.params.id);
+    if (!existing) return res.status(404).json({ message: 'Job not found.' });
+
+    const allowedFields = [
+      'title', 'company', 'description', 'location', 'salary',
+      'jobType', 'category', 'requiredSkills', 'eligibleDepartments',
+      'eligibleGraduationYears', 'minCGPA', 'minPercentage', 'maxBacklogs',
+      'additionalEligibility', 'applicationMethod', 'externalUrl',
+      'applicationFormFields', 'deadline', 'status',
+    ];
+
+    const setUpdates = {};
+    const unsetUpdates = {};
+
+    allowedFields.forEach((field) => {
+      if (req.body[field] !== undefined) {
+        setUpdates[field] = req.body[field];
+      }
+    });
+
+    ['title', 'company', 'description', 'location', 'salary', 'additionalEligibility', 'externalUrl'].forEach((f) => {
+      if (typeof setUpdates[f] === 'string') setUpdates[f] = setUpdates[f].trim();
+    });
+
+    if (setUpdates.requiredSkills !== undefined) setUpdates.requiredSkills = parseArrayField(setUpdates.requiredSkills);
+    if (setUpdates.eligibleDepartments !== undefined) setUpdates.eligibleDepartments = parseArrayField(setUpdates.eligibleDepartments);
+    if (setUpdates.eligibleGraduationYears !== undefined) {
+      setUpdates.eligibleGraduationYears = parseArrayField(setUpdates.eligibleGraduationYears).map(Number).filter((n) => !Number.isNaN(n));
+    }
+    if (setUpdates.applicationFormFields !== undefined) setUpdates.applicationFormFields = parseArrayField(setUpdates.applicationFormFields);
+
+    if (setUpdates.minCGPA !== undefined) {
+      if (setUpdates.minCGPA === '' || setUpdates.minCGPA === null) {
+        delete setUpdates.minCGPA;
+        unsetUpdates.minCGPA = 1;
+      } else {
+        setUpdates.minCGPA = parseFloat(setUpdates.minCGPA);
+      }
+    }
+    if (setUpdates.minPercentage !== undefined) {
+      if (setUpdates.minPercentage === '' || setUpdates.minPercentage === null) {
+        delete setUpdates.minPercentage;
+        unsetUpdates.minPercentage = 1;
+      } else {
+        setUpdates.minPercentage = parseFloat(setUpdates.minPercentage);
+      }
+    }
+    if (setUpdates.maxBacklogs !== undefined) {
+      setUpdates.maxBacklogs = setUpdates.maxBacklogs === '' || setUpdates.maxBacklogs === null
+        ? 0
+        : parseInt(setUpdates.maxBacklogs, 10);
+    }
+    if (setUpdates.deadline !== undefined) {
+      setUpdates.deadline = new Date(setUpdates.deadline);
+    }
+
+    const effectiveMethod = setUpdates.applicationMethod ?? existing.applicationMethod;
+    const effectiveExternalUrl = setUpdates.externalUrl ?? existing.externalUrl;
+    if (effectiveMethod === 'external' && !effectiveExternalUrl) {
+      return res.status(400).json({ message: 'External URL is required for external application method.' });
+    }
+
+    if (setUpdates.status && setUpdates.status !== existing.status) {
+      if (setUpdates.status === 'approved') setUpdates.approvedAt = new Date();
+      else if (setUpdates.status === 'rejected') setUpdates.rejectedAt = new Date();
+    }
+
+    const removeJd = req.body.removeJd === true || req.body.removeJd === 'true';
+
+    if (req.file) {
+      const newFileId = await uploadJDToGridFS(req.file, existing._id, req.user._id);
+      await deleteJDFromGridFS(existing.jdFileId);
+      setUpdates.jdFileId = newFileId;
+      setUpdates.jdFilename = path.basename(req.file.originalname);
+      setUpdates.jdMimeType = req.file.mimetype;
+      setUpdates.jdUrl = `/api/jobs/${existing._id}/jd`;
+    } else if (removeJd && existing.jdFileId) {
+      await deleteJDFromGridFS(existing.jdFileId);
+      setUpdates.jdFileId = null;
+      unsetUpdates.jdFilename = 1;
+      unsetUpdates.jdMimeType = 1;
+      unsetUpdates.jdUrl = 1;
+    }
+
+    const updateDoc = { $set: setUpdates };
+    if (Object.keys(unsetUpdates).length > 0) {
+      updateDoc.$unset = unsetUpdates;
+    }
+
+    const job = await Job.findByIdAndUpdate(req.params.id, updateDoc, { new: true, runValidators: true })
+      .populate('postedBy', 'name email role currentCompany');
     res.json({ message: 'Job updated.', job });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/jobs/:id/jd — view/download attached Job Description file
+export const downloadJobJD = async (req, res, next) => {
+  try {
+    const job = await Job.findById(req.params.id).select('status postedBy jdFileId jdFilename jdMimeType');
+    if (!job || !job.jdFileId) {
+      return res.status(404).json({ message: 'No Job Description document attached to this job.' });
+    }
+
+    if (job.status !== 'approved') {
+      const isAdmin = req.user.role === 'admin';
+      const isPoster = job.postedBy?.equals(req.user._id);
+      if (!isAdmin && !isPoster) {
+        return res.status(403).json({ message: 'You do not have permission to access this Job Description.' });
+      }
+    }
+
+    const bucket = getJDBucket();
+    const fileId = new mongoose.Types.ObjectId(job.jdFileId);
+    const files = await bucket.find({ _id: fileId }).toArray();
+    if (!files.length) {
+      return res.status(404).json({ message: 'Job Description file not found.' });
+    }
+
+    const safeName = path.basename(job.jdFilename || 'job-description.pdf').replace(/["\r\n]/g, '');
+    const ext = path.extname(safeName).toLowerCase();
+    const fallbackMime =
+      ext === '.docx'
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : ext === '.doc'
+        ? 'application/msword'
+        : 'application/pdf';
+
+    const contentType = job.jdMimeType || files[0].contentType || fallbackMime;
+    const disposition = req.query.inline === 'true' ? 'inline' : 'attachment';
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${safeName}"`);
+
+    const downloadStream = bucket.openDownloadStream(fileId);
+    downloadStream.on('error', (err) => {
+      if (!res.headersSent) next(err);
+    });
+    downloadStream.pipe(res);
   } catch (error) {
     next(error);
   }

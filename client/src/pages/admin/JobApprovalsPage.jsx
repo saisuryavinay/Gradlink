@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { motion } from 'framer-motion';
-import { CheckCircle, XCircle, Clock, Building2, MapPin } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, Building2, MapPin, FileText } from 'lucide-react';
 import { jobsApi, getErrorMessage } from '../../services/api';
 import { EmptyState, LoadingSpinner } from '../../components/ui';
 import { formatDate } from '../../utils/helpers';
@@ -77,6 +77,11 @@ export default function JobApprovalsPage() {
                   <p className="text-xs text-slate-400 mt-1">
                     Deadline: {formatDate(job.deadline)} · Posted by: {job.postedBy?.name || 'Alumni'} ({job.postedBy?.email})
                   </p>
+                  {job.jdFilename && (
+                    <Link to={`../jobs/${job._id}`} className="inline-flex items-center gap-1 text-xs text-brand-600 dark:text-brand-400 hover:underline mt-1">
+                      <FileText className="h-3.5 w-3.5" /> JD attached: {job.jdFilename}
+                    </Link>
+                  )}
                   {job.requiredSkills?.length > 0 && (
                     <div className="flex flex-wrap gap-1 mt-2">
                       {job.requiredSkills.map((s) => <span key={s} className="badge-gray">{s}</span>)}
