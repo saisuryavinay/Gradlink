@@ -4,9 +4,9 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Building2, Briefcase, Linkedin, Github, Globe,
-  Star, BookOpen, Award, Code, ChevronDown, ChevronUp
+  Star, BookOpen, Award, Code, ChevronDown, ChevronUp, UserPlus, MessageSquare, Clock, XCircle
 } from 'lucide-react';
-import { profileApi, mentorshipApi, getErrorMessage } from '../../services/api';
+import { profileApi, mentorshipApi, connectionsApi, getErrorMessage } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import Avatar from '../../components/Avatar';
 import { LoadingSpinner, EmptyState } from '../../components/ui';
@@ -31,13 +31,39 @@ export default function AlumniProfilePage() {
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [connection, setConnection] = useState(null);
+  const [connecting, setConnecting] = useState(false);
 
   useEffect(() => {
     profileApi.getAlumniProfile(id)
       .then(res => setData(res.data))
       .catch(() => toast.error('Could not load profile.'))
       .finally(() => setLoading(false));
-  }, [id]);
+
+    if (user?.role === 'student') {
+      connectionsApi.getSent()
+        .then((res) => {
+          const match = (res.data.requests || []).find(
+            (r) => (r.alumniId?._id || r.alumniId)?.toString() === id
+          );
+          setConnection(match || null);
+        })
+        .catch(() => {});
+    }
+  }, [id, user?.role]);
+
+  const handleConnect = async () => {
+    setConnecting(true);
+    try {
+      const res = await connectionsApi.sendRequest(id);
+      setConnection(res.data.request);
+      toast.success('Connection request sent!');
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setConnecting(false);
+    }
+  };
 
   const sendRequest = async () => {
     if (!message.trim() || message.trim().length < 20) {
@@ -109,7 +135,29 @@ export default function AlumniProfilePage() {
           </div>
 
           {user?.role === 'student' && (
-            <div className="flex-shrink-0">
+            <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+              {connection?.status === 'accepted' ? (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/dashboard/student/messages?conversation=${connection.conversationId}`)}
+                  className="btn-primary"
+                >
+                  <MessageSquare className="h-4 w-4" /> Chat
+                </button>
+              ) : connection?.status === 'pending' ? (
+                <button type="button" disabled className="btn-secondary">
+                  <Clock className="h-4 w-4" /> Request Pending
+                </button>
+              ) : connection?.status === 'rejected' ? (
+                <button type="button" disabled className="btn-secondary text-red-500">
+                  <XCircle className="h-4 w-4" /> Request Declined
+                </button>
+              ) : (
+                <button type="button" onClick={handleConnect} disabled={connecting} className="btn-secondary">
+                  {connecting ? <LoadingSpinner size="sm" /> : <><UserPlus className="h-4 w-4" /> Connect</>}
+                </button>
+              )}
+
               <button onClick={() => setShowRequestForm(!showRequestForm)} className="btn-primary">
                 <Star className="h-4 w-4" /> Request Mentorship
               </button>

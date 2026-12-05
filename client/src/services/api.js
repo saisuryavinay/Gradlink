@@ -12,7 +12,18 @@ export const normalizeApiBaseUrl = (rawValue) => {
   return /\/api$/i.test(normalized) ? normalized : `${normalized}/api`;
 };
 
+export const normalizeSocketBaseUrl = (rawSocketValue, rawApiValue) => {
+  const socketValue = (rawSocketValue || '').trim();
+  if (socketValue) {
+    return socketValue.replace(/\/+$/, '').replace(/\/api$/i, '');
+  }
+  return normalizeApiBaseUrl(rawApiValue).replace(/\/api$/i, '');
+};
+
 const API_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_URL);
+const SOCKET_URL = normalizeSocketBaseUrl(import.meta.env.VITE_SOCKET_URL, import.meta.env.VITE_API_URL);
+
+export const getSocketBaseUrl = () => SOCKET_URL;
 
 const api = axios.create({
   baseURL: API_URL,
@@ -187,6 +198,33 @@ export const adminApi = {
     timeout: 60000,
   }),
   downloadStudentResume: (studentId) => api.get(`/admin/students/${studentId}/resume`, { responseType: 'blob' }),
+  getConnectionMonitoring: () => api.get('/admin/connections/monitoring'),
+};
+
+// --- Connections API ---
+export const connectionsApi = {
+  sendRequest: (alumniId) => api.post(`/connections/request/${alumniId}`),
+  getSent: (params) => api.get('/connections/sent', { params }),
+  getReceived: (params) => api.get('/connections/received', { params }),
+  accept: (id) => api.patch(`/connections/${id}/accept`),
+  reject: (id) => api.patch(`/connections/${id}/reject`),
+  getAccepted: () => api.get('/connections/accepted'),
+};
+
+// --- Conversations & Messaging API ---
+export const conversationsApi = {
+  getAll: () => api.get('/conversations'),
+  getMessages: (id, params) => api.get(`/conversations/${id}/messages`, { params }),
+  sendMessage: (id, data) => api.post(`/conversations/${id}/messages`, data),
+  markRead: (id) => api.post(`/conversations/${id}/read`),
+  uploadAttachment: (id, formData, onUploadProgress) =>
+    api.post(`/conversations/${id}/attachments`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+      onUploadProgress,
+    }),
+  downloadAttachment: (id, messageId) =>
+    api.get(`/conversations/${id}/attachments/${messageId}/download`, { responseType: 'blob' }),
 };
 
 export default api;

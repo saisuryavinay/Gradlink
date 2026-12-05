@@ -9,6 +9,9 @@ import AlumniProfile from '../models/AlumniProfile.js';
 import MentorshipRequest from '../models/MentorshipRequest.js';
 import ProfessionalUpdate from '../models/ProfessionalUpdate.js';
 import ResumeAnalysis from '../models/ResumeAnalysis.js';
+import ConnectionRequest from '../models/ConnectionRequest.js';
+import Conversation from '../models/Conversation.js';
+import Message from '../models/Message.js';
 import { categorizeStudentSkills, buildStudentExportWorkbook } from '../utils/studentExcelExporter.js';
 import { createObjectCsvStringifier } from 'csv-writer';
 import PDFDocument from 'pdfkit';
@@ -562,6 +565,89 @@ export const downloadStudentResume = async (req, res, next) => {
       if (!res.headersSent) next(err);
     });
     downloadStream.pipe(res);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/admin/connections/monitoring — aggregate connection & messaging stats ONLY (no message content)
+export const getConnectionMonitoring = async (req, res, next) => {
+  try {
+    const now = Date.now();
+    const oneDayAgo = new Date(now - 24 * 60 * 60 * 1000);
+    const sevenDaysAgo = new Date(now - 7 * 24 * 60 * 60 * 1000);
+
+    const [
+      totalRequests,
+      pendingRequests,
+      acceptedRequests,
+      rejectedRequests,
+      totalConversations,
+      activeConversations,
+      totalMessages,
+      messagesLast24h,
+      messagesLast7d,
+      recentRequests,
+      conversations,
+    ] = await Promise.all([
+      ConnectionRequest.countDocuments(),
+      ConnectionRequest.countDocuments({ status: 'pending' }),
+      ConnectionRequest.countDocuments({ status: 'accepted' }),
+      ConnectionRequest.countDocuments({ status: 'rejected' }),
+      Conversation.countDocuments(),
+      Conversation.countDocuments({ firstMessageSent: true }),
+      Message.countDocuments(),
+      Message.countDocuments({ createdAt: { $gte: oneDayAgo } }),
+      Message.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
+      ConnectionRequest.find()
+        .populate('studentId', 'name department graduationYear')
+        .populate('alumniId', 'name currentCompany department')
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean(),
+      Conversation.find()
+        .select('studentId alumniId firstMessageSent lastMessageAt createdAt updatedAt')
+        .populate('studentId', 'name department graduationYear')
+        .populate('alumniId', 'name currentCompany department')
+        .sort({ lastMessageAt: -1, createdAt: -1 })
+        .limit(30)
+        .lean(),
+    ]);
+
+    const convIds = conversations.map((c) => c._id);
+    const msgCounts = convIds.length
+      ? await Message.aggregate([
+          { $match: { conversationId: { $in: convIds } } },
+          { $group: { _id: '$conversationId', messageCount: { $sum: 1 } } },
+        ])
+      : [];
+    const msgCountMap = new Map(msgCounts.map((m) => [m._id.toString(), m.messageCount]));
+
+    const conversationActivity = conversations.map((c) => ({
+      _id: c._id,
+      student: c.studentId,
+      alumni: c.alumniId,
+      firstMessageSent: c.firstMessageSent,
+      messageCount: msgCountMap.get(c._id.toString()) || 0,
+      lastMessageAt: c.lastMessageAt,
+      createdAt: c.createdAt,
+    }));
+
+    res.json({
+      stats: {
+        totalRequests,
+        pendingRequests,
+        acceptedRequests,
+        rejectedRequests,
+        totalConversations,
+        activeConversations,
+        totalMessages,
+        messagesLast24h,
+        messagesLast7d,
+      },
+      recentRequests,
+      conversationActivity,
+    });
   } catch (error) {
     next(error);
   }

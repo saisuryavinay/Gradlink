@@ -76,3 +76,4 @@ export const SKILLS_BY_CATEGORY = {
 export const ALL_SKILLS = [
   ...new Set(Object.values(SKILLS_BY_CATEGORY).flat()),
 ];
+

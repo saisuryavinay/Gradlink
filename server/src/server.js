@@ -1,7 +1,9 @@
 import 'dotenv/config';
-import app from './app.js';
+import http from 'http';
+import app, { allowedOrigins } from './app.js';
 import { connectDB } from './config/db.js';
 import { seedAdmin } from './utils/seedAdmin.js';
+import { initSocketIO } from './socket/index.js';
 
 const PORT = process.env.PORT || 5000;
 
@@ -29,7 +31,10 @@ const startServer = async () => {
   await connectDB();
   await seedAdmin();
 
-  app.listen(PORT, () => {
+  const httpServer = http.createServer(app);
+  initSocketIO(httpServer, allowedOrigins);
+
+  httpServer.listen(PORT, () => {
     console.log(`[SERVER] GradLink API running on http://localhost:${PORT}`);
     console.log(`[SERVER] Environment: ${process.env.NODE_ENV || 'development'}`);
   });

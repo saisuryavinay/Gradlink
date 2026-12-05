@@ -13,6 +13,7 @@
   "dependencies": {
     "@google/generative-ai": "^0.17.1",
     "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.5",
     "csv-writer": "^1.6.0",
     "dotenv": "^16.4.5",
@@ -29,12 +30,14 @@
     "nodemailer": "^10.2.1",
     "pdf-parse": "^1.1.1",
     "pdfkit": "^0.15.0",
-    "resend": "^6.37.0"
+    "resend": "^6.37.0",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "jest": "^29.7.0",
     "mongodb-memory-server": "^10.0.1",
     "nodemon": "^3.1.4",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.0.0"
   }
 }

@@ -86,11 +86,42 @@ export const uploadJD = multer({
   fileFilter: jdFileFilter,
 }).single('jdFile');
 
+// ── Chat attachment upload (PDF, DOC, DOCX, TXT, PNG, JPG/JPEG, 10 MB) ───────
+const MAX_CHAT_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+
+const ALLOWED_CHAT_EXTS = ['.pdf', '.doc', '.docx', '.txt', '.png', '.jpg', '.jpeg'];
+const ALLOWED_CHAT_MIMES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'image/png',
+  'image/jpeg',
+];
+
+const chatAttachmentFilter = (req, file, cb) => {
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (!ALLOWED_CHAT_EXTS.includes(ext) || !ALLOWED_CHAT_MIMES.includes(file.mimetype)) {
+    return cb(
+      new AppError('Unsupported attachment format. Allowed: PDF, DOC, DOCX, TXT, PNG, JPG.', 400),
+      false
+    );
+  }
+  cb(null, true);
+};
+
+export const uploadChatAttachment = multer({
+  storage,
+  limits: { fileSize: MAX_CHAT_FILE_SIZE },
+  fileFilter: chatAttachmentFilter,
+}).single('file');
+
 // ── Shared multer error handler ───────────────────────────────────────────────
 export const handleUploadError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ message: 'File size exceeds the 5 MB limit.' });
+      const limitMb = req.originalUrl?.includes('/attachments') ? 10 : 5;
+      return res.status(400).json({ message: `File size exceeds the ${limitMb} MB limit.` });
     }
     return res.status(400).json({ message: `File upload error: ${err.message}` });
   }

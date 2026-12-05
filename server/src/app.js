@@ -13,6 +13,8 @@ import professionalUpdateRoutes from './routes/professionalUpdates.js';
 import notificationRoutes from './routes/notifications.js';
 import resumeRoutes from './routes/resume.js';
 import adminRoutes from './routes/admin.js';
+import connectionRoutes from './routes/connections.js';
+import conversationRoutes from './routes/conversations.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -38,7 +40,7 @@ app.use(helmet({
 // Hardcoded production origins - safe to commit (these are public URLs, not secrets).
 // To allow additional origins without redeploying, set CLIENT_URL as a comma-separated
 // list in the Render environment variables.
-const allowedOrigins = [
+export const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:5174',
   'https://gradlink-three.vercel.app',
@@ -46,7 +48,7 @@ const allowedOrigins = [
   'https://gradlink.me',
   'https://www.gradlink.me',
   ...(process.env.CLIENT_URL
-    ? process.env.CLIENT_URL.split(',').map((o) => o.trim()).filter(Boolean)
+    ? process.env.CLIENT_URL.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)
     : []),
 ];
 
@@ -172,6 +174,27 @@ const avatarLimiter = rateLimit({
   app.use('/api/professional-updates', professionalUpdateRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/resume', resumeRoutes);
+  // Connection requests & messaging rate limiters
+  const connectionLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: isTest ? 1_000_000 : 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Too many connection requests. Please try again later.' },
+    skip: () => isTest,
+  });
+
+  const messagingLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: isTest ? 1_000_000 : 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: 'Too many messaging requests. Please slow down.' },
+    skip: () => isTest,
+  });
+
+  app.use('/api/connections', connectionLimiter, connectionRoutes);
+  app.use('/api/conversations', messagingLimiter, conversationRoutes);
   app.use('/api/admin', adminRoutes);
 
   // 404

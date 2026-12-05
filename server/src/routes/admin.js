@@ -4,6 +4,7 @@ import {
   toggleMentorshipRestrict, adminResetPassword, getAllApplications,
   exportStudentsCSV, exportStudentProfilePDF,
   getStudentExportData, exportStudentsExcel, downloadStudentResume,
+  getConnectionMonitoring,
 } from '../controllers/adminController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 
@@ -24,5 +25,6 @@ router.get('/reports/student-profile-pdf/:studentId', exportStudentProfilePDF);
 router.get('/students/export-data', getStudentExportData);
 router.get('/students/export-excel', exportStudentsExcel);
 router.get('/students/:studentId/resume', downloadStudentResume);
+router.get('/connections/monitoring', getConnectionMonitoring);
 
 export default router;

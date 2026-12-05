@@ -46,10 +46,13 @@ import AdminEventsPage from './pages/admin/EventsPage';
 import AdminProfessionalUpdatesPage from './pages/admin/ProfessionalUpdatesPage';
 import AdminMentorshipPage from './pages/admin/MentorshipPage';
 import AdminApplicationsPage from './pages/admin/ApplicationsPage';
+import AdminConnectionMonitoringPage from './pages/admin/ConnectionMonitoringPage';
 import AdminPostJobPage from './pages/admin/PostJobPage';
 
 // Shared pages
 import EventsPage from './pages/shared/EventsPage';
+import ConnectionsPage from './pages/shared/ConnectionsPage';
+import MessagesPage from './pages/shared/MessagesPage';
 
 function ProtectedRoute({ children, roles }) {
   const { user, loading } = useAuth();
@@ -90,6 +93,8 @@ export default function App() {
         <Route index element={<StudentDashboard />} />
         <Route path="discover-alumni" element={<AlumniDirectory />} />
         <Route path="discover-alumni/:id" element={<AlumniProfilePage />} />
+        <Route path="connections" element={<ConnectionsPage />} />
+        <Route path="messages" element={<MessagesPage />} />
         <Route path="mentorship" element={<MentorshipPage />} />
         <Route path="events" element={<EventsPage />} />
         <Route path="jobs/placement" element={<JobsPage category="placement" title="Placement Drives" />} />
@@ -113,6 +118,8 @@ export default function App() {
         <Route index element={<AlumniDashboard />} />
         <Route path="discover-alumni" element={<AlumniDirectory />} />
         <Route path="discover-alumni/:id" element={<AlumniProfilePage />} />
+        <Route path="connections" element={<ConnectionsPage />} />
+        <Route path="messages" element={<MessagesPage />} />
         <Route path="mentorship" element={<AlumniMentorshipPage />} />
         <Route path="job-submissions" element={<AlumniJobSubmissionsPage />} />
         <Route path="professional-updates" element={<ProfessionalUpdatesAlumniPage />} />
@@ -138,6 +145,7 @@ export default function App() {
         <Route path="events" element={<AdminEventsPage />} />
         <Route path="professional-updates" element={<AdminProfessionalUpdatesPage />} />
         <Route path="mentorship" element={<AdminMentorshipPage />} />
+        <Route path="connections" element={<AdminConnectionMonitoringPage />} />
         <Route path="applications" element={<AdminApplicationsPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

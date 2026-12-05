@@ -6,9 +6,10 @@ import {
   ChevronLeft, ChevronRight, LogOut, User, Sun, Moon, Monitor,
   Search, Menu, X, Star, Send, FileText, CheckCircle, Clock,
   Award, Building2, GraduationCap, Zap, Shield, AlertTriangle,
-  Eye, FolderOpen, Heart, BookMarked, TrendingUp, Download
+  Eye, FolderOpen, Heart, BookMarked, TrendingUp, Download, UserCheck, MessageSquare
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
 import { useTheme } from '../context/ThemeContext';
 import Avatar from '../components/Avatar';
 import { notificationsApi } from '../services/api';
@@ -18,6 +19,8 @@ const NAV = {
   student: [
     { label: 'Dashboard', path: '', icon: LayoutDashboard, end: true },
     { label: 'Discover Alumni', path: 'discover-alumni', icon: Users },
+    { label: 'My Connections', path: 'connections', icon: UserCheck },
+    { label: 'Messages', path: 'messages', icon: MessageSquare },
     { label: 'Mentorship Requests', path: 'mentorship', icon: Star },
     { label: 'Placement Drives', path: 'jobs/placement', icon: Award },
     { label: 'Off-Campus Jobs', path: 'jobs/off-campus', icon: Briefcase },
@@ -33,6 +36,8 @@ const NAV = {
   alumni: [
     { label: 'Dashboard', path: '', icon: LayoutDashboard, end: true },
     { label: 'Discover Alumni', path: 'discover-alumni', icon: Users },
+    { label: 'Connections', path: 'connections', icon: UserCheck },
+    { label: 'Messages', path: 'messages', icon: MessageSquare },
     { label: 'Mentorship Requests', path: 'mentorship', icon: Star },
     { label: 'Job Submissions', path: 'job-submissions', icon: Send },
     { label: 'Professional Updates', path: 'professional-updates', icon: TrendingUp },
@@ -51,6 +56,7 @@ const NAV = {
     { label: 'Events', path: 'events', icon: BookOpen },
     { label: 'Professional Updates', path: 'professional-updates', icon: TrendingUp },
     { label: 'Mentorship Monitoring', path: 'mentorship', icon: Eye },
+    { label: 'Connection Monitoring', path: 'connections', icon: UserCheck },
     { label: 'Application Management', path: 'applications', icon: FolderOpen },
     { label: 'Settings', path: 'settings', icon: Settings },
   ],
@@ -161,6 +167,7 @@ function ThemeToggle() {
 
 export default function DashboardLayout({ role }) {
   const { user, logout, avatarCacheBust } = useAuth();
+  const { unreadTotal } = useSocket();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
@@ -206,7 +213,16 @@ export default function DashboardLayout({ role }) {
             title={collapsed ? item.label : undefined}
           >
             <item.icon className="h-4 w-4 flex-shrink-0" />
-            {!collapsed && <span className="truncate">{item.label}</span>}
+            {!collapsed && (
+              <>
+                <span className="truncate flex-1">{item.label}</span>
+                {item.path === 'messages' && unreadTotal > 0 && (
+                  <span className="ml-auto px-1.5 py-0.5 text-[10px] rounded-full bg-brand-600 text-white font-bold">
+                    {unreadTotal > 99 ? '99+' : unreadTotal}
+                  </span>
+                )}
+              </>
+            )}
           </NavLink>
         ))}
       </nav>
